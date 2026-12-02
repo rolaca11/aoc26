@@ -1,4 +1,6 @@
-#[derive(Debug)]
+use std::cmp::Ordering;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 enum Color {
     R,
     O,
@@ -19,17 +21,27 @@ impl Color {
             Color::V => 5,
         }
     }
+}
 
-    fn of(position: i32) -> Result<Color, &'static str> {
-        match position % 6 {
-            0 => Ok(Color::R),
-            1 => Ok(Color::O),
-            2 => Ok(Color::Y),
-            3 => Ok(Color::G),
-            4 => Ok(Color::B),
-            5 => Ok(Color::V),
-            _ => Err("Invalid position"),
-        }
+impl Ord for Color {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let self_value = match self {
+            Color::R => 6,
+            _ => self.value(),
+        };
+
+        let other_value = match other {
+            Color::R => 6,
+            _ => other.value(),
+        };
+
+        self_value.cmp(&other_value)
+    }
+}
+
+impl PartialOrd for Color {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
     }
 }
 
@@ -41,6 +53,14 @@ fn execute(program: Vec<Color>) -> i32 {
     }
 
     return pos;
+}
+
+fn rearrange(program: Vec<Color>) -> Vec<Color> {
+    let mut clone = program.clone();
+    clone.sort_by(|a, b| a.cmp(&b));
+    clone.reverse();
+
+    clone
 }
 
 #[cfg(test)]
@@ -100,5 +120,60 @@ mod tests {
 
         assert!(input.is_ok());
         assert_eq!(execute(input.unwrap()), 3756);
+    }
+
+    #[test]
+    fn part2_example1() {
+        let input = parse("rybryb");
+
+        assert!(input.is_ok());
+        let program = rearrange(input.unwrap());
+
+        assert_eq!(program, parse("rrbbyy").unwrap());
+        assert_eq!(execute(program), 32);
+    }
+
+    #[test]
+    fn part2_example2() {
+        let input = parse("vrvbvg");
+
+        assert!(input.is_ok());
+        let program = rearrange(input.unwrap());
+
+        assert_eq!(program, parse("rvvvbg").unwrap());
+        assert_eq!(execute(program), 33);
+    }
+
+    #[test]
+    fn part2_example3() {
+        let input = parse("groovyyoyo");
+
+        assert!(input.is_ok());
+        let program = rearrange(input.unwrap());
+
+        assert_eq!(program, parse("rvgyyyoooo").unwrap());
+        assert_eq!(execute(program), 55);
+    }
+
+    #[test]
+    fn part2_example4() {
+        let input = parse("roygbvroygbvroygbv");
+
+        assert!(input.is_ok());
+        let program = rearrange(input.unwrap());
+
+        assert_eq!(program, parse("rrrvvvbbbgggyyyooo").unwrap());
+        assert_eq!(execute(program), 103);
+    }
+
+    #[test]
+    fn part2() {
+        let input = parse(read_to_string("src/day2/input1").unwrap().as_str());
+
+        assert!(input.is_ok());
+        let program = rearrange(input.unwrap());
+
+        assert_eq!(program, parse("rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo").unwrap());
+        assert_eq!(execute(program), 6247);
     }
 }
