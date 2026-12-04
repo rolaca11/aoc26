@@ -179,4 +179,22 @@ mod tests {
 
         assert_eq!(total, 8135);
     }
+
+    #[test]
+    fn part2_example8() {
+        let total: usize = find_modulus(parse(read_to_string("src/day4/example8")
+            .unwrap()
+            .replace('\n', "").as_str())).unwrap();
+
+        assert_eq!(total, 16);
+    }
+
+    #[test]
+    fn part2() {
+        let total: usize = find_modulus(parse(read_to_string("src/day4/input")
+            .unwrap()
+            .replace('\n', "").as_str())).unwrap();
+
+        assert_eq!(total, 1782);
+    }
 }
