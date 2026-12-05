@@ -4,7 +4,7 @@ use regex::Regex;
 
 pub trait Operation: Debug + Display {
     fn execute(&self, input: i32) -> i32;
-    
+
     fn parse(input: &str) -> Option<Self>
     where
         Self: Sized;
@@ -27,7 +27,7 @@ impl Operation for Append {
     }
 
     fn parse(input: &str) -> Option<Self> {
-        let regex = Regex::new(r"\[(\d)\]").unwrap();
+        let regex = Regex::new(r"\[(\d+)\]").unwrap();
         if let Some((_, [a])) = regex.captures(input).map(|c| c.extract()) {
             return Some(Append {
                 a: a.parse().unwrap(),
@@ -55,7 +55,7 @@ impl Operation for Multiply {
     }
 
     fn parse(input: &str) -> Option<Self> {
-        let regex = Regex::new(r"\[\*(\d)\]").unwrap();
+        let regex = Regex::new(r"\[\*(\d+)\]").unwrap();
         if let Some((_, [a])) = regex.captures(input).map(|c| c.extract()) {
             return Some(Multiply {
                 a: a.parse().unwrap(),
@@ -83,7 +83,7 @@ impl Operation for Divide {
     }
 
     fn parse(input: &str) -> Option<Self> {
-        let regex = Regex::new(r"\[/(\d)\]").unwrap();
+        let regex = Regex::new(r"\[/(\d+)\]").unwrap();
         if let Some((_, [a])) = regex.captures(input).map(|c| c.extract()) {
             return Some(Divide {
                 a: a.parse().unwrap(),
@@ -113,13 +113,17 @@ impl Operation for Replace {
         let mut input = input;
         let mut quotient = 1;
 
-        while input > 0 {
+        loop {
             let digit = input % 10;
 
             if digit == self.needle {
                 output += self.target * quotient;
             } else {
                 output += digit * quotient;
+            }
+
+            if input == 0 {
+                break;
             }
 
             input = input / 10;
@@ -130,7 +134,7 @@ impl Operation for Replace {
     }
 
     fn parse(input: &str) -> Option<Self> {
-        let regex = Regex::new(r"\[(\d)->(\d)\]").unwrap();
+        let regex = Regex::new(r"\[(\d+)->(\d+)\]").unwrap();
         if let Some((_, [needle, target])) = regex.captures(input).map(|c| c.extract()) {
             return Some(Replace {
                 needle: needle.parse().unwrap(),
@@ -284,6 +288,7 @@ mod tests {
         assert_eq!(parse_operation("[/5]").execute(6), 1);
         assert_eq!(parse_operation("[/5]").execute(4), 0);
         assert_eq!(parse_operation("[1->5]").execute(123), 523);
+        assert_eq!(parse_operation("[0->5]").execute(0), 5);
         assert_eq!(parse_operation("[oct]").execute(123), 173);
         assert_eq!(parse_operation("[bksp]").execute(123), 12);
     }

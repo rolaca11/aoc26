@@ -8,8 +8,8 @@ fn parse(input: String) -> Vec<Rc<dyn Operation>> {
     input.split(' ').map(parse_operation).collect()
 }
 
-fn combination_result(operations: Vec<Rc<dyn Operation>>) -> i32 {
-    let mut result: i32 = 0;
+fn combination_result(operations: Vec<Rc<dyn Operation>>, initial: Option<i32>) -> i32 {
+    let mut result: i32 = initial.unwrap_or(0);
 
     for operation in operations {
         result = operation.execute(result);
@@ -45,7 +45,7 @@ fn find_combinations(
 }
 
 fn evaluate_combinations(combinations: Vec<Vec<Rc<dyn Operation>>>) -> HashMap<i32, Vec<Rc<dyn Operation>>> {
-    let mut evaluated: Vec<_> = combinations.into_iter().map(|combination| (combination_result(combination.clone()), combination)).collect();
+    let mut evaluated: Vec<_> = combinations.into_iter().map(|combination| (combination_result(combination.clone(), None), combination)).collect();
     evaluated.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
 
     evaluated.into_iter().collect()
@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn test_combination_result() {
-        assert_eq!(combination_result(parse("[5] [*4] [oct]".to_string())), 24);
+        assert_eq!(combination_result(parse("[5] [*4] [oct]".to_string()), None), 24);
     }
 
     #[test]
@@ -106,6 +106,28 @@ mod tests {
     }
 
     #[test]
+    fn test_evaluate_combinations() {
+        assert_eq!(combination_result(vec![parse_operation("[3]")], None), 3);
+        assert_eq!(combination_result(vec![parse_operation("[3]"), parse_operation("[3]")], None), 33);
+
+        assert_eq!(combination_result(vec![parse_operation("[*11]")], None), 0);
+        assert_eq!(combination_result(vec![parse_operation("[*11]")], Some(123)), 1353);
+
+        assert_eq!(combination_result(vec![parse_operation("[/7]")], Some(118)), 16);
+        assert_eq!(combination_result(vec![parse_operation("[/7]"), parse_operation("[/7]")], Some(118)), 2);
+
+        assert_eq!(combination_result(vec![parse_operation("[1->8]")], Some(101)), 808);
+        assert_eq!(combination_result(vec![parse_operation("[0->8]")], None), 8);
+
+        assert_eq!(combination_result(vec![parse_operation("[oct]")], Some(123)), 173);
+        assert_eq!(combination_result(vec![parse_operation("[oct]"), parse_operation("[oct]")], Some(123)), 255);
+
+        assert_eq!(combination_result(vec![parse_operation("[bksp]")], Some(1)), 0);
+        assert_eq!(combination_result(vec![parse_operation("[bksp]")], Some(26)), 2);
+        assert_eq!(combination_result(vec![parse_operation("[bksp]")], None), 0);
+    }
+
+    #[test]
     fn part1_example() {
         let combinations = evaluate_combinations(find_combinations(vec![], parse(read_to_string("src/day5/example").unwrap().to_string()), 3));
 
@@ -120,6 +142,6 @@ mod tests {
 
         print_combinations(combinations.clone());
 
-        assert_eq!(combinations.keys().sum::<i32>(), 8614);
+        assert_eq!(combinations.keys().sum::<i32>(), 8614); // 29486 too high
     }
 }
