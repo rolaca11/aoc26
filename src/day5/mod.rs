@@ -118,6 +118,7 @@ mod tests {
 
         assert_eq!(combination_result(vec![parse_operation("[1->8]")], Some(101)), 808);
         assert_eq!(combination_result(vec![parse_operation("[0->8]")], None), 8);
+        assert_eq!(combination_result(vec![parse_operation("[0->8]"), parse_operation("[0->8]")], None), 8);
 
         assert_eq!(combination_result(vec![parse_operation("[oct]")], Some(123)), 173);
         assert_eq!(combination_result(vec![parse_operation("[oct]"), parse_operation("[oct]")], Some(123)), 255);
@@ -142,6 +143,6 @@ mod tests {
 
         print_combinations(combinations.clone());
 
-        assert_eq!(combinations.keys().sum::<i32>(), 8614); // 29486 too high
+        assert_eq!(combinations.keys().sum::<i32>(), 19411); // 29486 too high
     }
 }

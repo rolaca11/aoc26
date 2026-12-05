@@ -110,20 +110,20 @@ impl Operation for Replace {
     fn execute(&self, input: i32) -> i32 {
         let mut output = 0;
 
+        if input == 0 && self.needle == 0 {
+            return self.target;
+        }
+
         let mut input = input;
         let mut quotient = 1;
 
-        loop {
+        while input > 0 {
             let digit = input % 10;
 
             if digit == self.needle {
                 output += self.target * quotient;
             } else {
                 output += digit * quotient;
-            }
-
-            if input == 0 {
-                break;
             }
 
             input = input / 10;
@@ -289,6 +289,7 @@ mod tests {
         assert_eq!(parse_operation("[/5]").execute(4), 0);
         assert_eq!(parse_operation("[1->5]").execute(123), 523);
         assert_eq!(parse_operation("[0->5]").execute(0), 5);
+        assert_eq!(parse_operation("[0->5]").execute(5), 5);
         assert_eq!(parse_operation("[oct]").execute(123), 173);
         assert_eq!(parse_operation("[bksp]").execute(123), 12);
     }
