@@ -1,5 +1,5 @@
-use std::collections::HashMap;
 use crate::day5::operations::*;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 mod operations;
@@ -20,38 +20,43 @@ fn combination_result(operations: &Vec<Rc<dyn Operation>>, initial: Option<i32>)
 
 fn find_combinations(
     source: Vec<Rc<dyn Operation>>,
-    operations: Vec<Rc<dyn Operation>>,
-    mut combinations: &mut HashMap<i32, Vec<Rc<dyn Operation>>>,
+    operations: &Vec<Rc<dyn Operation>>,
+    combinations: &mut HashMap<i32, Vec<Rc<dyn Operation>>>,
     size: Option<usize>,
-    digits: Option<usize>,
+    max: Option<i32>,
 ) {
     if Some(0) == size {
         return;
     }
 
-    let mut new_combinations: Vec<(i32, Vec<Rc<dyn Operation>>)> = vec![];
+    let mut new_combinations: Vec<Vec<Rc<dyn Operation>>> = vec![];
 
-    for operation in operations.clone() {
+    for operation in operations {
         let combination = &mut source.clone();
-        combination.push(operation);
+        combination.push(operation.clone());
 
         let combination_result = combination_result(combination, None);
-        if(digits.is_some() && Some(combination_result) > digits.map(|d| 10^d as i32)) {
-            continue;
-        }
-
-        if combinations.contains_key(&combination_result) {
+        if combinations.contains_key(&combination_result) && combinations.get(&combination_result).unwrap().len() <= combination.len() {
+            //println!("Skipping combination {}: {}", combination_result, combination.iter().map(|operation| operation.to_string()).collect::<Vec<_>>().join(""));
             continue
         }
 
-        combinations.insert(combination_result, combination.clone());
+        if max.is_some() && Some(combination_result) >= max {
+            //println!("Skipping combination {}", combination_result);
+            continue;
+        }
 
+        new_combinations.push(combination.clone());
+        combinations.insert(combination_result, combination.clone());
+    }
+
+    for combination in new_combinations {
         find_combinations(
             combination.clone(),
-            operations.clone(),
+            operations,
             combinations,
             size.map(|s|s - 1),
-            digits
+            max
         );
     }
 }
@@ -66,8 +71,8 @@ fn print_combinations(combinations: HashMap<i32, Vec<Rc<dyn Operation>>>) {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::read_to_string;
     use super::*;
+    use std::fs::read_to_string;
 
     #[test]
     fn test_combination_result() {
@@ -77,7 +82,7 @@ mod tests {
     #[test]
     fn test_find_combinations() {
         let combinations = &mut HashMap::new();
-        find_combinations(vec![], parse("[5] [*4] [oct]".to_string()), combinations, Some(2), None);
+        find_combinations(vec![], &parse("[5] [*4] [oct]".to_string()), combinations, Some(2), None);
         println!(
             "{}",
             combinations
@@ -95,7 +100,7 @@ mod tests {
     #[test]
     fn test_find_combinations_example() {
         let combinations = &mut HashMap::new();
-            find_combinations(vec![], parse("[9] [*9] [/2] [1->9] [oct] [bksp]".to_string()), combinations, Some(3), None);
+            find_combinations(vec![], &parse("[9] [*9] [/2] [1->9] [oct] [bksp]".to_string()), combinations, Some(3), None);
         println!(
             "{}",
             combinations
@@ -138,7 +143,7 @@ mod tests {
     #[test]
     fn part1_example() {
         let combinations = &mut HashMap::new();
-        find_combinations(vec![], parse(read_to_string("src/day5/example").unwrap().to_string()), combinations, Some(3), None);
+        find_combinations(vec![], &parse(read_to_string("src/day5/example").unwrap().to_string()), combinations, Some(3), None);
 
         print_combinations(combinations.clone());
 
@@ -148,7 +153,7 @@ mod tests {
     #[test]
     fn part1() {
         let combinations = &mut HashMap::new();
-        find_combinations(vec![], parse(read_to_string("src/day5/input").unwrap().to_string()), combinations, Some(3), None);
+        find_combinations(vec![], &parse(read_to_string("src/day5/input").unwrap().to_string()), combinations, Some(3), None);
 
         print_combinations(combinations.clone());
 
@@ -158,20 +163,20 @@ mod tests {
     #[test]
     fn part2_example() {
         let combinations = &mut HashMap::new();
-        find_combinations(vec![], parse(read_to_string("src/day5/example").unwrap().to_string()), combinations, None, Some(4));
+        find_combinations(vec![], &parse(read_to_string("src/day5/example").unwrap().to_string()), combinations, Some(100), Some(10000));
 
         print_combinations(combinations.clone());
 
-        assert_eq!(combinations.keys().sum::<i32>(), 4268);
+        assert_eq!(combinations.keys().sum::<i32>(), 35332647);
     }
 
     #[test]
     fn part2() {
         let combinations = &mut HashMap::new();
-        find_combinations(vec![], parse(read_to_string("src/day5/input").unwrap().to_string()), combinations, Some(3), None);
+        find_combinations(vec![], &parse(read_to_string("src/day5/input").unwrap().to_string()), combinations, Some(100), Some(10000));
 
         print_combinations(combinations.clone());
 
-        assert_eq!(combinations.keys().sum::<i32>(), 19411); // 29486 too high
+        assert_eq!(combinations.keys().sum::<i32>(), 40602650);
     }
 }
