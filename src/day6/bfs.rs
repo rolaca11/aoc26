@@ -8,8 +8,8 @@ pub fn bfs(connections: &HashSet<Connection>, start: usize) -> HashMap<usize, us
 
     for distance in 1..connections.len() {
         let to_visit = connections.iter()
-            .filter(|&connection| connection.has_any(
-                vertices.keys().copied().collect::<Vec<_>>().as_slice())
+            .filter(|&connection|
+                vertices.contains_key(&connection.a) || vertices.contains_key(&connection.b)
             )
             .flat_map(|connection| [connection.a, connection.b])
             .filter(|vertex| !vertices.contains_key(vertex))
