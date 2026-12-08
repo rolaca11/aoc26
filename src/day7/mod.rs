@@ -57,43 +57,41 @@ enum Location {
     },
     Relative {
         id: String,
-        anchor: Rc<RefCell<Option<Self>>>,
+        anchor: LocationRef,
         offset: Coordinate,
     },
     Between {
         id: String,
-        a: Rc<RefCell<Option<Self>>>,
-        b: Rc<RefCell<Option<Self>>>,
+        a: LocationRef,
+        b: LocationRef,
+    },
+    Unspecified {
+        id: String,
     },
 }
 
 impl Location {
-    fn position(&self) -> Coordinate {
+    fn position(&self) -> Option<Coordinate> {
         match self {
-            Location::Fixed { pos, .. } => pos.clone(),
-            Location::Relative { anchor, offset, .. } => {
-                anchor.take().expect("anchort not found").position() + offset.clone()
+            Location::Fixed { pos, .. } => Some(pos.clone()),
+            Location::Relative {
+                id, anchor, offset, ..
+            } => anchor.borrow().position().map(|from| from + offset.clone()),
+            Location::Between { id, a, b, .. } => {
+                let Some(pos_a) = a.borrow().position() else {
+                    return None;
+                };
+                let Some(pos_b) = b.borrow().position() else {
+                    return None;
+                };
+
+                Some((pos_a + pos_b) / 2)
             }
-            Location::Between { a, b, .. } => {
-                (a.take().expect("a not found").position()
-                    + b.take().expect("b not found").position())
-                    / 2
-            }
+            Location::Unspecified { .. } => None,
         }
     }
 
-    fn set_position(&mut self, position: Coordinate) {
-        match self {
-            Location::Fixed { pos, .. } => *pos = position,
-            Location::Relative { .. } => {}
-            Location::Between { .. } => {}
-        }
-    }
-
-    fn parse(
-        input: String,
-        reference: impl Fn(String) -> Rc<RefCell<Option<Self>>>,
-    ) -> Option<Self> {
+    fn parse(input: String, mut reference: impl FnMut(String) -> Rc<RefCell<Self>>) -> Option<Self> {
         let regex_fixed = Regex::new(r"^([A-Z]+) is at (\d+),(\d+)$").unwrap();
         let regex_relative =
             Regex::new(r"^([A-Z]+) is ([+-]\d+),([+-]\d+) from ([A-Z]+)$").unwrap();
@@ -138,30 +136,42 @@ impl Location {
     }
 }
 
-type LocationRef = Rc<RefCell<Option<Location>>>;
+type LocationRef = Rc<RefCell<Location>>;
 
 fn parse(input: String) -> HashMap<String, LocationRef> {
     let mut locations: HashMap<String, (String, LocationRef)> = HashMap::new();
 
     for line in input.lines() {
-        locations
-            .entry(line.split(' ').next().unwrap().to_string())
-            .or_insert((line.to_string(), Rc::new(RefCell::new(None))));
+        let id = line.split(' ').next().unwrap().to_string();
+        locations.entry(id.clone()).or_insert((
+            line.to_string(),
+            Rc::new(RefCell::new(Location::Unspecified { id: id.clone() })),
+        ));
     }
 
-    for (_, (line, location)) in locations.iter() {
-        let Some(instance) = Location::parse(line.clone(), |id| {
+    let entries: Vec<(String, LocationRef)> = locations
+        .values()
+        .map(|(line, loc)| (line.clone(), Rc::clone(loc)))
+        .collect();
+
+    for (line, location) in entries {
+        let Some(instance) = Location::parse(line, |id| {
             Rc::clone(
                 &locations
-                    .get(&id)
-                    .map(|(_, slot)| Rc::clone(slot))
-                    .unwrap_or_else(|| Rc::new(RefCell::new(None))),
+                    .entry(id.clone())
+                    .or_insert_with(|| {
+                        (
+                            String::new(),
+                            Rc::new(RefCell::new(Location::Unspecified { id })),
+                        )
+                    })
+                    .1,
             )
         }) else {
             continue;
         };
 
-        location.replace(Some(instance));
+        location.replace(instance);
     }
 
     locations
@@ -187,8 +197,8 @@ mod tests {
         let locations = parse(read_to_string("src/day7/example").unwrap());
 
         assert_eq!(
-            locations.get("SHOVEL").unwrap().take().unwrap().position(),
-            Coordinate::new((10185, 13797))
+            locations.get("SHOVEL").unwrap().borrow().position(),
+            Some(Coordinate::new((10185, 13797)))
         );
     }
 
@@ -197,8 +207,28 @@ mod tests {
         let locations = parse(read_to_string("src/day7/input").unwrap());
 
         assert_eq!(
-            locations.get("SHOVEL").unwrap().take().unwrap().position(),
-            Coordinate::new((10473, 16877))
+            locations.get("SHOVEL").unwrap().borrow().position(),
+            Some(Coordinate::new((10473, 16877)))
+        );
+    }
+
+    #[test]
+    fn part2_example() {
+        let locations = parse(read_to_string("src/day7/example").unwrap());
+
+        assert_eq!(
+            locations.get("H").unwrap().borrow().position(),
+            Some(Coordinate::new((100, 100)))
+        );
+    }
+
+    #[test]
+    fn part2() {
+        let locations = parse(read_to_string("src/day7/input").unwrap());
+
+        assert_eq!(
+            locations.get("X").unwrap().borrow().position(),
+            Some(Coordinate::new((10473, 16877)))
         );
     }
 }
