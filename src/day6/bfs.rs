@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use crate::day6::Connection;
 
-pub fn bfs(connections: &HashSet<Connection>, start: usize) -> HashMap<usize, usize> {
+pub fn bfs(connections: &HashSet<Connection>, start: usize) -> HashMap<usize, i32> {
     let mut vertices = HashMap::new();
 
-    vertices.insert(start, 0);
+    vertices.insert(start, 0i32);
 
     for distance in 1..connections.len() {
         let to_visit = connections.iter()
@@ -20,7 +20,7 @@ pub fn bfs(connections: &HashSet<Connection>, start: usize) -> HashMap<usize, us
         }
 
         for v in to_visit {
-            vertices.insert(v, distance);
+            vertices.insert(v, distance as i32);
         }
     }
 

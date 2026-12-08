@@ -11,16 +11,6 @@ struct Connection {
     b: usize,
 }
 
-impl Connection {
-    fn has(&self, vertex: usize) -> bool {
-        self.a == vertex || self.b == vertex
-    }
-
-    fn has_any(&self, vertices: &[usize]) -> bool {
-        vertices.iter().any(|&vertex| self.has(vertex))
-    }
-}
-
 impl PartialEq for Connection {
     fn eq(&self, other: &Self) -> bool {
         (self.a == other.a && self.b == other.b) || (self.a == other.b && self.b == other.a)
@@ -80,7 +70,7 @@ fn find_corners(connections: &HashSet<Connection>) -> Vec<usize> {
 }
 
 fn find_middle(connections: &HashSet<Connection>) -> Option<usize> {
-    let mut merged_distances: HashMap<usize, (usize, usize, usize, usize)> = HashMap::new();
+    let mut merged_distances = HashMap::new();
     for (i, distances) in find_corners(&connections)
         .into_iter()
         .map(|corner| bfs(&connections, corner))
@@ -104,6 +94,61 @@ fn find_middle(connections: &HashSet<Connection>) -> Option<usize> {
         .filter(|(_, (d0, d1, d2, d3))| d0 == d1 && d2 == d3 && d1 == d2)
         .map(|(vertex, _)| vertex)
         .reduce(|a, _| a)
+}
+
+fn place_nodes(connections: &HashSet<Connection>) -> HashMap<usize, (i32, i32)> {
+    let mut positions = HashMap::new();
+
+    let corners = find_corners(&connections);
+
+    let top_left_corner: usize = corners.clone().into_iter().reduce(|a, _| a).unwrap();
+    let top_left_distances = bfs(&connections, top_left_corner);
+    positions.insert(top_left_corner, (0, 0));
+
+    let top_right_corner = top_left_distances
+        .clone()
+        .into_iter()
+        .filter(|(vertex, _)| corners.contains(vertex))
+        .filter(|(vertex, _)| vertex != &top_left_corner)
+        .reduce(|a, b| if a.1 > b.1 { b } else { a })
+        .unwrap()
+        .0;
+    let top_right_distances = bfs(&connections, top_right_corner);
+    positions.insert(
+        top_right_corner,
+        (*top_right_distances.get(&top_right_corner).unwrap(), 0),
+    );
+
+    let width = top_left_distances.get(&top_right_corner).unwrap();
+
+    top_left_distances.iter()
+        .map(|(&vertex, tl)| (vertex, (tl, top_right_distances.get(&vertex).unwrap())))
+        .map(|(vertex, (tl, tr))| (vertex, ((width + tl - tr) / 2, (width - tl - tr) / -2)))
+        .collect()
+}
+
+fn print_nodes(connections: &HashSet<Connection>) {
+    let positions = place_nodes(&connections);
+
+    for cy in 0..positions.len() {
+        let mut line = positions.iter().filter(|(_, (_, vy))| &(cy as i32) == vy)
+            .collect::<Vec<(_, _)>>();
+
+        if line.is_empty() {
+            break;
+        }
+
+        if cy > 0 {
+            println!("{}", vec![format!("{:^5}", "|"); line.len()].join("  "));
+        }
+
+        line.sort_by(|a, b| a.1.cmp(&b.1));
+        println!("{}", line.iter()
+            .map(|(vertex, _)| format!("{vertex:^5}"))
+            .collect::<Vec<_>>()
+            .join("--"));
+
+    }
 }
 
 #[cfg(test)]
@@ -135,5 +180,16 @@ mod tests {
     #[test]
     fn part2_example() {
         let graph = parse(read_to_string("src/day6/example").unwrap().to_string());
+        print_nodes(&graph);
+    }
+
+    #[test]
+    fn part2() {
+        let graph = parse(read_to_string("src/day6/input").unwrap().to_string());
+        let positions = place_nodes(&graph);
+
+        println!("1: ({}, {})", positions.get(&1).unwrap().0, positions.get(&1).unwrap().1);
+        println!("2: ({}, {})", positions.get(&2).unwrap().0, positions.get(&2).unwrap().1);
+        println!("3: ({}, {})", positions.get(&3).unwrap().0, positions.get(&3).unwrap().1);
     }
 }
