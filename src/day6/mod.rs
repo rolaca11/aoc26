@@ -1,6 +1,7 @@
 mod bfs;
 
 use crate::day6::bfs::bfs;
+use ndarray::Array2;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -96,14 +97,11 @@ fn find_middle(connections: &HashSet<Connection>) -> Option<usize> {
         .reduce(|a, _| a)
 }
 
-fn place_nodes(connections: &HashSet<Connection>) -> HashMap<usize, (i32, i32)> {
-    let mut positions = HashMap::new();
-
+fn place_nodes(connections: &HashSet<Connection>) -> Array2<usize> {
     let corners = find_corners(&connections);
 
     let top_left_corner: usize = corners.clone().into_iter().reduce(|a, _| a).unwrap();
     let top_left_distances = bfs(&connections, top_left_corner);
-    positions.insert(top_left_corner, (0, 0));
 
     let top_right_corner = top_left_distances
         .clone()
@@ -114,41 +112,53 @@ fn place_nodes(connections: &HashSet<Connection>) -> HashMap<usize, (i32, i32)> 
         .unwrap()
         .0;
     let top_right_distances = bfs(&connections, top_right_corner);
-    positions.insert(
-        top_right_corner,
-        (*top_right_distances.get(&top_right_corner).unwrap(), 0),
-    );
+    let width = *top_left_distances.get(&top_right_corner).unwrap();
 
-    let width = top_left_distances.get(&top_right_corner).unwrap();
+    let mut positions = Array2::from_diag_elem((width + 1) as usize, 0);
 
-    top_left_distances.iter()
+    top_left_distances
+        .iter()
         .map(|(&vertex, tl)| (vertex, (tl, top_right_distances.get(&vertex).unwrap())))
-        .map(|(vertex, (tl, tr))| (vertex, ((width + tl - tr) / 2, (width - tl - tr) / -2)))
-        .collect()
+        .map(|(vertex, (tl, tr))| {
+            (
+                vertex,
+                (
+                    ((width as isize) + (*tl as isize) - (*tr as isize)) / 2,
+                    ((width as isize) - (*tl as isize) - (*tr as isize)) / -2,
+                ),
+            )
+        })
+        .for_each(|(vertex, (x, y))| {
+            positions[[y as usize, x as usize]] = vertex;
+        });
+
+    positions
 }
 
-fn print_nodes(connections: &HashSet<Connection>) {
-    let positions = place_nodes(&connections);
+fn potential_coordinates(pos: (isize, isize), distance: (isize, isize)) -> HashSet<(isize, isize)> {
+    HashSet::from([
+        (pos.0 + distance.0, pos.1 + distance.1),
+        (pos.0 + distance.0, pos.1 - distance.1),
+        (pos.0 + distance.1, pos.1 - distance.0),
+        (pos.0 + distance.1, pos.1 + distance.0),
+        (pos.0 - distance.0, pos.1 - distance.1),
+        (pos.0 - distance.0, pos.1 + distance.1),
+        (pos.0 - distance.1, pos.1 + distance.0),
+        (pos.0 - distance.1, pos.1 - distance.0),
+    ])
+}
 
-    for cy in 0..positions.len() {
-        let mut line = positions.iter().filter(|(_, (_, vy))| &(cy as i32) == vy)
-            .collect::<Vec<(_, _)>>();
+fn node_position(grid: &Array2<usize>, vertex: usize) -> (isize, isize) {
+    grid.indexed_iter()
+        .find_map(|((x, y), v)| (&vertex == v).then_some((x as isize, y as isize)))
+        .unwrap()
+}
 
-        if line.is_empty() {
-            break;
-        }
+fn subtract_nodes(grid: &Array2<usize>, vertex1: usize, vertex2: usize) -> (isize, isize) {
+    let pos1 = node_position(grid, vertex1);
+    let pos2 = node_position(grid, vertex2);
 
-        if cy > 0 {
-            println!("{}", vec![format!("{:^5}", "|"); line.len()].join("  "));
-        }
-
-        line.sort_by(|a, b| a.1.cmp(&b.1));
-        println!("{}", line.iter()
-            .map(|(vertex, _)| format!("{vertex:^5}"))
-            .collect::<Vec<_>>()
-            .join("--"));
-
-    }
+    (pos1.0 - pos2.0, pos1.1 - pos2.1)
 }
 
 #[cfg(test)]
@@ -180,16 +190,40 @@ mod tests {
     #[test]
     fn part2_example() {
         let graph = parse(read_to_string("src/day6/example").unwrap().to_string());
-        print_nodes(&graph);
+        println!("{}", place_nodes(&graph));
     }
 
     #[test]
     fn part2() {
         let graph = parse(read_to_string("src/day6/input").unwrap().to_string());
-        let positions = place_nodes(&graph);
+        let grid = place_nodes(&graph);
 
-        println!("1: ({}, {})", positions.get(&1).unwrap().0, positions.get(&1).unwrap().1);
-        println!("2: ({}, {})", positions.get(&2).unwrap().0, positions.get(&2).unwrap().1);
-        println!("3: ({}, {})", positions.get(&3).unwrap().0, positions.get(&3).unwrap().1);
+        println!(
+            "1 - 2: {}, {}",
+            subtract_nodes(&grid, 1, 2).0,
+            subtract_nodes(&grid, 1, 2).1
+        );
+        println!(
+            "1 - 3: {}, {}",
+            subtract_nodes(&grid, 1, 3).0,
+            subtract_nodes(&grid, 1, 3).1
+        );
+
+        let distance_from_1 = subtract_nodes(&grid, 1, 2026);
+        let distance_from_2 = subtract_nodes(&grid, 2, 2026);
+        let distance_from_3 = subtract_nodes(&grid, 3, 2026);
+
+        let potential_locations1 = potential_coordinates((47, 30), distance_from_1);
+        let potential_locations2 = potential_coordinates((29, 59), distance_from_2);
+        let potential_locations3 = potential_coordinates((56, 35), distance_from_3);
+
+        let filtered = potential_locations1
+            .iter()
+            .filter(|&pos| potential_locations2.contains(&pos))
+            .filter(|&pos| potential_locations3.contains(&pos))
+            .map(|&pos| pos)
+            .collect::<Vec<_>>();
+
+        assert_eq!(filtered, [(42, 57)]);
     }
 }
