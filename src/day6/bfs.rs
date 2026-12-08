@@ -37,7 +37,7 @@ mod tests {
     fn test_bfs() {
         let graph = parse(read_to_string("src/day6/example").unwrap().to_string());
 
-        for result in bfs(&graph, 1).iter().collect::<Vec<(&usize, &usize)>>() {
+        for result in bfs(&graph, 1).iter().collect::<Vec<_>>() {
             println!("{:?}", result)
         }
     }

@@ -1,9 +1,9 @@
 mod bfs;
 
+use crate::day6::bfs::bfs;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
-use crate::day6::bfs::bfs;
 
 #[derive(Debug, Eq)]
 struct Connection {
@@ -99,7 +99,9 @@ fn find_middle(connections: &HashSet<Connection>) -> Option<usize> {
         }
     }
 
-    merged_distances.into_iter().filter(|(_, (d0, d1, d2, d3))| d0 == d1 && d2 == d3 && d1 == d2)
+    merged_distances
+        .into_iter()
+        .filter(|(_, (d0, d1, d2, d3))| d0 == d1 && d2 == d3 && d1 == d2)
         .map(|(vertex, _)| vertex)
         .reduce(|a, _| a)
 }
@@ -128,5 +130,10 @@ mod tests {
         let graph = parse(read_to_string("src/day6/input").unwrap().to_string());
 
         assert_eq!(find_middle(&graph), Some(1655))
+    }
+
+    #[test]
+    fn part2_example() {
+        let graph = parse(read_to_string("src/day6/example").unwrap().to_string());
     }
 }
