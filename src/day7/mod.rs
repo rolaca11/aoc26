@@ -12,6 +12,7 @@ impl LocationStore {
     fn find_route_to_position<'a>(
         &'a self,
         start_location: &'a Location,
+        visited: &Vec<&'a Location>,
     ) -> Vec<(&'a Location, &'a Location)> {
         let mut visited_locations = Vec::new();
         let mut visited_connections = Vec::new();
@@ -22,6 +23,7 @@ impl LocationStore {
             let to_visit = self
                 .locations
                 .iter()
+                .filter(|&loc| !visited.contains(&loc))
                 .filter(|&loc| !visited_locations.contains(&loc))
                 .filter_map(|loc| {
                     visited_locations
@@ -51,29 +53,35 @@ impl LocationStore {
             }
         }
 
-        visited_connections
+        dbg!(visited_connections)
     }
 
-    fn position(&self, target: &String) -> Coordinate {
+    fn position(&self, target: &String, visited: &Vec<&Location>) -> Option<Coordinate> {
+        dbg!(target, visited);
+
         if let Some(direct) = self
             .locations
             .iter()
+            .filter(|&loc| !visited.contains(&loc))
             .filter(|&loc| loc.id() == target)
-            .map(|loc| loc.position(&self.find_route_to_position(loc)))
+            .map(|loc| loc.position(&self.find_route_to_position(loc, visited), self, visited))
             .find_map(|position| position.ok())
         {
-            return direct;
+            return Some(direct);
         }
 
         if let Some(backwards) = self
             .locations
             .iter()
-            .find(|&loc| loc.references().contains(target))
+            .filter(|&loc| !visited.contains(&loc))
+            .filter(|&loc| loc.references().contains(target))
+            .find_map(|loc| loc.position(&self.find_route_to_position(dbg!(loc), visited), self, visited).ok())
         {
-            panic!("Can't do backwards yet")
+            panic!("Can't do backwards yet {:?}", backwards);
         }
 
-        panic!("Can't find way to determine position")
+        dbg!("Can't find way to determine position", target);
+        None
     }
 }
 
@@ -159,28 +167,56 @@ enum Location {
 }
 
 impl Location {
-    fn position<'a>(&'a self, connections: &Vec<(&'a Location, &'a Location)>) -> Result<Coordinate, &'a Location> {
+    fn position<'a>(
+        &'a self,
+        connections: &Vec<(&'a Location, &'a Location)>,
+        store: &LocationStore,
+        visited: &Vec<&'a Location>,
+    ) -> Result<Coordinate, &'a Location> {
+        let visited = &visited.iter().copied().chain([self]).collect();
         match self {
             Location::Fixed { pos, .. } => dbg!(Ok(pos.clone())),
-            Location::Relative { offset, .. } => {
-                let Some((_, anchor)) = connections
-                    .iter()
-                    .find(|(from, _)| *from == self) else { return Err(self) };
+            Location::Relative { anchor, offset, .. } => {
+                let anchor =
+                    match connections
+                        .iter()
+                        .find(|(from, _)| *from == self)
+                        .map(|(_, to)| {
+                            to.position(
+                                connections,
+                                store,
+                                visited,
+                            )
+                        }) {
+                        Some(to) => to?,
+                        None => store.position(anchor, visited)
+                            .or_else(|| store.position(self.id(), visited))
+                            .ok_or(self)?,
+                    };
 
-                dbg!(Ok(anchor.position(connections)? + *offset))
+                dbg!(Ok(anchor + *offset))
             }
             Location::Between { .. } => {
                 let conns = connections
                     .iter()
                     .filter(|(from, _)| *from == self)
-                    .map(|(_, to)| to.position(connections))
+                    .map(|(_, to)| {
+                        to.position(connections, store, visited)
+                            .or_else(|err| store.position(to.id(), visited).ok_or(err))
+                    })
                     .collect::<Vec<_>>();
 
                 if conns.len() != 2 {
+                    if let Some(retry) = store.position(self.id(), visited) {
+                        return Ok(retry);
+                    }
+
                     return Err(self);
                 }
 
-                dbg!(Ok(conns.clone().into_iter().sum::<Result<Coordinate, _>>()? / conns.len() as i32))
+                dbg!(Ok(
+                    conns.clone().into_iter().sum::<Result<Coordinate, _>>()? / conns.len() as i32
+                ))
             }
         }
     }
@@ -269,8 +305,8 @@ mod tests {
         let store = parse(read_to_string("src/day7/example").unwrap());
 
         assert_eq!(
-            store.position(&"SHOVEL".to_string()),
-            Coordinate::new((10185, 13797))
+            store.position(&"SHOVEL".to_string(), &vec![]),
+            Some(Coordinate::new((10185, 13797)))
         );
     }
 
@@ -279,8 +315,8 @@ mod tests {
         let store = parse(read_to_string("src/day7/input").unwrap());
 
         assert_eq!(
-            store.position(&"SHOVEL".to_string()),
-            Coordinate::new((10473, 16877))
+            store.position(&"SHOVEL".to_string(), &vec![]),
+            Some(Coordinate::new((10473, 16877)))
         );
     }
 
@@ -289,8 +325,8 @@ mod tests {
         let store = parse(read_to_string("src/day7/example").unwrap());
 
         assert_eq!(
-            store.position(&"X".to_string()),
-            Coordinate::new((280, 171))
+            store.position(&"X".to_string(), &vec![]),
+            Some(Coordinate::new((280, 171)))
         );
     }
 
@@ -299,8 +335,8 @@ mod tests {
         let store = parse(read_to_string("src/day7/input").unwrap());
 
         assert_eq!(
-            store.position(&"X".to_string()),
-            Coordinate::new((10473, 16877))
+            store.position(&"X".to_string(), &vec![]),
+            Some(Coordinate::new((10473, 16877)))
         );
     }
 }
