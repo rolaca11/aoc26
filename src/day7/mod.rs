@@ -1,8 +1,81 @@
 use regex::Regex;
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::fmt::{Display, Formatter};
+use std::iter::Sum;
 use std::ops::{Add, Div, Sub};
-use std::rc::Rc;
+
+#[derive(Debug)]
+struct LocationStore {
+    locations: Vec<Location>,
+}
+
+impl LocationStore {
+    fn find_route_to_position<'a>(
+        &'a self,
+        start_location: &'a Location,
+    ) -> Vec<(&'a Location, &'a Location)> {
+        let mut visited_locations = Vec::new();
+        let mut visited_connections = Vec::new();
+
+        visited_locations.push(start_location);
+
+        loop {
+            let to_visit = self
+                .locations
+                .iter()
+                .filter(|&loc| !visited_locations.contains(&loc))
+                .filter_map(|loc| {
+                    visited_locations
+                        .iter()
+                        .find(|&visited| visited.references().contains(loc.id()))
+                        .map(|&from| (from, loc))
+                })
+                .collect::<Vec<_>>();
+
+            if to_visit.is_empty() {
+                break;
+            }
+
+            visited_locations.extend(to_visit.clone().into_iter().map(|(_, loc)| loc));
+            visited_connections.extend(to_visit);
+        }
+
+        for location in visited_locations {
+            println!("{}", location);
+
+            for (_, to) in visited_connections
+                .clone()
+                .iter()
+                .filter(|&&(from, _)| from == location)
+            {
+                println!("\t{}", to);
+            }
+        }
+
+        visited_connections
+    }
+
+    fn position(&self, target: &String) -> Coordinate {
+        if let Some(direct) = self
+            .locations
+            .iter()
+            .filter(|&loc| loc.id() == target)
+            .map(|loc| loc.position(&self.find_route_to_position(loc)))
+            .find_map(|position| position.ok())
+        {
+            return direct;
+        }
+
+        if let Some(backwards) = self
+            .locations
+            .iter()
+            .find(|&loc| loc.references().contains(target))
+        {
+            panic!("Can't do backwards yet")
+        }
+
+        panic!("Can't find way to determine position")
+    }
+}
 
 #[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
 struct Coordinate {
@@ -49,7 +122,25 @@ impl Div<i32> for Coordinate {
     }
 }
 
-#[derive(Eq, PartialEq, Debug, Clone)]
+impl Sum<Coordinate> for Coordinate {
+    fn sum<I: Iterator<Item = Coordinate>>(iter: I) -> Self {
+        iter.fold(Coordinate { x: 0, y: 0 }, |a, b| a + b)
+    }
+}
+
+impl Display for Location {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Location::Fixed { id, pos } => write!(f, "{} is at {},{}", id, pos.x, pos.y),
+            Location::Relative { id, offset, anchor } => {
+                write!(f, "{} is {},{} from {}", id, offset.x, offset.y, anchor)
+            }
+            Location::Between { id, a, b } => write!(f, "{} is between {} and {}", id, a, b),
+        }
+    }
+}
+
+#[derive(Eq, PartialEq, Hash, Debug, Clone)]
 enum Location {
     Fixed {
         id: String,
@@ -57,127 +148,108 @@ enum Location {
     },
     Relative {
         id: String,
-        anchor: LocationRef,
+        anchor: String,
         offset: Coordinate,
     },
     Between {
         id: String,
-        a: LocationRef,
-        b: LocationRef,
-    },
-    Unspecified {
-        id: String,
+        a: String,
+        b: String,
     },
 }
 
 impl Location {
-    fn position(&self) -> Option<Coordinate> {
+    fn position<'a>(&'a self, connections: &Vec<(&'a Location, &'a Location)>) -> Result<Coordinate, &'a Location> {
         match self {
-            Location::Fixed { pos, .. } => Some(pos.clone()),
-            Location::Relative {
-                id, anchor, offset, ..
-            } => anchor.borrow().position().map(|from| from + offset.clone()),
-            Location::Between { id, a, b, .. } => {
-                let Some(pos_a) = a.borrow().position() else {
-                    return None;
-                };
-                let Some(pos_b) = b.borrow().position() else {
-                    return None;
-                };
+            Location::Fixed { pos, .. } => dbg!(Ok(pos.clone())),
+            Location::Relative { offset, .. } => {
+                let Some((_, anchor)) = connections
+                    .iter()
+                    .find(|(from, _)| *from == self) else { return Err(self) };
 
-                Some((pos_a + pos_b) / 2)
+                dbg!(Ok(anchor.position(connections)? + *offset))
             }
-            Location::Unspecified { .. } => None,
+            Location::Between { .. } => {
+                let conns = connections
+                    .iter()
+                    .filter(|(from, _)| *from == self)
+                    .map(|(_, to)| to.position(connections))
+                    .collect::<Vec<_>>();
+
+                if conns.len() != 2 {
+                    return Err(self);
+                }
+
+                dbg!(Ok(conns.clone().into_iter().sum::<Result<Coordinate, _>>()? / conns.len() as i32))
+            }
         }
     }
 
-    fn parse(input: String, mut reference: impl FnMut(String) -> Rc<RefCell<Self>>) -> Option<Self> {
+    fn id(&self) -> &String {
+        match self {
+            Location::Fixed { id, .. } => id,
+            Location::Relative { id, .. } => id,
+            Location::Between { id, .. } => id,
+        }
+    }
+
+    fn references(&self) -> Vec<String> {
+        match self {
+            Location::Fixed { .. } => vec![],
+            Location::Relative { anchor, .. } => vec![anchor.clone()],
+            Location::Between { a, b, .. } => vec![a.clone(), b.clone()],
+        }
+    }
+
+    fn parse(input: &str) -> Self {
         let regex_fixed = Regex::new(r"^([A-Z]+) is at (\d+),(\d+)$").unwrap();
         let regex_relative =
             Regex::new(r"^([A-Z]+) is ([+-]\d+),([+-]\d+) from ([A-Z]+)$").unwrap();
         let regex_between = Regex::new(r"(?m)^([A-Z]+) is between ([A-Z]+) and ([A-Z]+)$").unwrap();
 
-        if let Some(capture) = regex_fixed.captures(input.as_str()) {
+        if let Some(capture) = regex_fixed.captures(input) {
             let (_, [id, x, y]) = capture.extract();
 
-            return Some(Location::Fixed {
+            return Location::Fixed {
                 id: id.to_string(),
                 pos: Coordinate {
                     x: x.parse().unwrap(),
                     y: y.parse().unwrap(),
                 },
-            });
+            };
         }
 
-        if let Some(capture) = regex_relative.captures(input.as_str()) {
+        if let Some(capture) = regex_relative.captures(input) {
             let (_, [id, dx, dy, anchor]) = capture.extract();
 
-            return Some(Location::Relative {
+            return Location::Relative {
                 id: id.to_string(),
                 offset: Coordinate {
                     x: dx.parse().unwrap(),
                     y: dy.parse().unwrap(),
                 },
-                anchor: reference(anchor.to_string()),
-            });
+                anchor: anchor.to_string(),
+            };
         }
 
-        if let Some(capture) = regex_between.captures(input.as_str()) {
+        if let Some(capture) = regex_between.captures(input) {
             let (_, [id, a, b]) = capture.extract();
 
-            return Some(Location::Between {
+            return Location::Between {
                 id: id.to_string(),
-                a: reference(a.to_string()),
-                b: reference(b.to_string()),
-            });
+                a: a.to_string(),
+                b: b.to_string(),
+            };
         }
 
-        None
+        panic!("Invalid input format");
     }
 }
 
-type LocationRef = Rc<RefCell<Location>>;
-
-fn parse(input: String) -> HashMap<String, LocationRef> {
-    let mut locations: HashMap<String, (String, LocationRef)> = HashMap::new();
-
-    for line in input.lines() {
-        let id = line.split(' ').next().unwrap().to_string();
-        locations.entry(id.clone()).or_insert((
-            line.to_string(),
-            Rc::new(RefCell::new(Location::Unspecified { id: id.clone() })),
-        ));
+fn parse(input: String) -> LocationStore {
+    LocationStore {
+        locations: input.lines().map(Location::parse).collect(),
     }
-
-    let entries: Vec<(String, LocationRef)> = locations
-        .values()
-        .map(|(line, loc)| (line.clone(), Rc::clone(loc)))
-        .collect();
-
-    for (line, location) in entries {
-        let Some(instance) = Location::parse(line, |id| {
-            Rc::clone(
-                &locations
-                    .entry(id.clone())
-                    .or_insert_with(|| {
-                        (
-                            String::new(),
-                            Rc::new(RefCell::new(Location::Unspecified { id })),
-                        )
-                    })
-                    .1,
-            )
-        }) else {
-            continue;
-        };
-
-        location.replace(instance);
-    }
-
-    locations
-        .into_iter()
-        .map(|(id, (_, location))| (id, location))
-        .collect()
 }
 
 #[cfg(test)]
@@ -187,48 +259,48 @@ mod tests {
 
     #[test]
     fn test_parse() {
-        let locations = parse(read_to_string("src/day7/example").unwrap());
+        let store = parse(read_to_string("src/day7/example").unwrap());
 
-        println!("{:?}", locations);
+        println!("{:?}", store);
     }
 
     #[test]
     fn part1_example() {
-        let locations = parse(read_to_string("src/day7/example").unwrap());
+        let store = parse(read_to_string("src/day7/example").unwrap());
 
         assert_eq!(
-            locations.get("SHOVEL").unwrap().borrow().position(),
-            Some(Coordinate::new((10185, 13797)))
+            store.position(&"SHOVEL".to_string()),
+            Coordinate::new((10185, 13797))
         );
     }
 
     #[test]
     fn part1() {
-        let locations = parse(read_to_string("src/day7/input").unwrap());
+        let store = parse(read_to_string("src/day7/input").unwrap());
 
         assert_eq!(
-            locations.get("SHOVEL").unwrap().borrow().position(),
-            Some(Coordinate::new((10473, 16877)))
+            store.position(&"SHOVEL".to_string()),
+            Coordinate::new((10473, 16877))
         );
     }
 
     #[test]
     fn part2_example() {
-        let locations = parse(read_to_string("src/day7/example").unwrap());
+        let store = parse(read_to_string("src/day7/example").unwrap());
 
         assert_eq!(
-            locations.get("H").unwrap().borrow().position(),
-            Some(Coordinate::new((100, 100)))
+            store.position(&"X".to_string()),
+            Coordinate::new((280, 171))
         );
     }
 
     #[test]
     fn part2() {
-        let locations = parse(read_to_string("src/day7/input").unwrap());
+        let store = parse(read_to_string("src/day7/input").unwrap());
 
         assert_eq!(
-            locations.get("X").unwrap().borrow().position(),
-            Some(Coordinate::new((10473, 16877)))
+            store.position(&"X".to_string()),
+            Coordinate::new((10473, 16877))
         );
     }
 }
