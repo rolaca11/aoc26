@@ -151,7 +151,7 @@ fn into_matrix(equations: &Vec<Equation>) -> (Array2<f64>, Vec<String>) {
 }
 
 fn to_row_echelon(matrix: Array2<f64>) -> Array2<f64> {
-    let mut matrix = matrix.clone();
+    let mut matrix = matrix;
 
     let mut pivot_row = 0;
     let mut pivot_col = 0;
