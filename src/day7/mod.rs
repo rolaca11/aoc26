@@ -1,5 +1,5 @@
-use ndarray::{Array2, Zip, s};
-use ndarray_stats::QuantileExt;
+use ndarray::{Array2, s};
+use ndarray_linalg::LeastSquaresSvd;
 use regex::Regex;
 use std::collections::HashMap;
 use std::fmt::Display;
@@ -150,73 +150,21 @@ fn into_matrix(equations: &Vec<Equation>) -> (Array2<f64>, Vec<String>) {
     )
 }
 
-fn to_row_echelon(matrix: Array2<f64>) -> Array2<f64> {
-    let mut matrix = matrix;
+fn solve(matrix: &Array2<f64>, unknowns: &[String]) -> HashMap<String, (f64, f64)> {
+    let n = unknowns.len();
+    let a = matrix.slice(s![.., ..n]);
+    let b = matrix.slice(s![.., n..]);
 
-    let mut pivot_row = 0;
-    let mut pivot_col = 0;
+    let solution = a.least_squares(&b).unwrap().solution;
 
-    while pivot_col < matrix.ncols() - 2 && pivot_row < matrix.nrows() {
-        let i_max = pivot_row
-            + matrix
-                .slice(s![pivot_row.., pivot_col])
-                .map(|i| i.abs())
-                .argmax()
-                .unwrap();
-
-        if matrix[(i_max, pivot_col)].abs() < 1e-9 {
-            pivot_col += 1;
-            continue;
-        }
-
-        if pivot_row != i_max {
-            let (mut row_a, mut row_b) = matrix.multi_slice_mut((s![pivot_row, ..], s![i_max, ..]));
-            Zip::from(&mut row_a)
-                .and(&mut row_b)
-                .for_each(std::mem::swap);
-        }
-
-        for row in 0..matrix.nrows() {
-            if row == pivot_row {
-                continue;
-            }
-
-            let pivot = matrix[(row, pivot_col)];
-            if pivot.abs() < 1e-9 {
-                continue;
-            }
-
-            let coefficient = pivot / matrix[(pivot_row, pivot_col)];
-
-            matrix[(row, pivot_col)] = 0.0;
-
-            for column in pivot_col + 1..matrix.ncols() {
-                matrix[(row, column)] -= matrix[(pivot_row, column)] * coefficient;
-            }
-        }
-
-        let pivot_coefficient = matrix[(pivot_row, pivot_col)];
-        *matrix.slice_mut(s![pivot_row, ..]) /= pivot_coefficient;
-
-        pivot_row += 1;
-        pivot_col += 1;
-    }
-
-    matrix
-}
-
-fn to_equations(matrix: Array2<f64>, labels: Vec<String>) -> Vec<Equation> {
-    matrix
-        .rows()
-        .into_iter()
-        .map(|row| Equation {
-            unknowns: labels
-                .iter()
-                .enumerate()
-                .map(|(col, label)| (label.clone(), row[col]))
-                .filter(|(_, row)| row != &0.0)
-                .collect(),
-            output: (row[row.len() - 2], row[row.len() - 1]),
+    unknowns
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            (
+                name.clone(),
+                (solution[(i, 0)].round(), solution[(i, 1)].round()),
+            )
         })
         .collect()
 }
@@ -240,14 +188,9 @@ mod tests {
         let store = parse(read_to_string("src/day7/example").unwrap());
 
         let (matrix, unknowns) = into_matrix(&store);
-        let results = to_equations(to_row_echelon(matrix), unknowns);
+        let results = solve(&matrix, &unknowns);
 
-        assert_eq!(
-            results.iter().find_map(|eq| (eq.unknowns.keys().len() == 1
-                && eq.unknowns.contains_key("SHOVEL"))
-            .then_some(eq.output)),
-            Some((10185.0, 13797.0))
-        );
+        assert_eq!(results.get("SHOVEL"), Some(&(10185.0, 13797.0)));
     }
 
     #[test]
@@ -255,14 +198,9 @@ mod tests {
         let store = parse(read_to_string("src/day7/input").unwrap());
 
         let (matrix, unknowns) = into_matrix(&store);
-        let results = to_equations(to_row_echelon(matrix), unknowns);
+        let results = solve(&matrix, &unknowns);
 
-        assert_eq!(
-            results.iter().find_map(|eq| (eq.unknowns.keys().len() == 1
-                && eq.unknowns.contains_key("SHOVEL"))
-            .then_some(eq.output)),
-            Some((10473.0, 16877.0))
-        );
+        assert_eq!(results.get("SHOVEL"), Some(&(10473.0, 16877.0)));
     }
 
     #[test]
@@ -270,13 +208,8 @@ mod tests {
         let store = parse(read_to_string("src/day7/input").unwrap());
 
         let (matrix, unknowns) = into_matrix(&store);
-        let results = to_equations(to_row_echelon(matrix), unknowns);
+        let results = solve(&matrix, &unknowns);
 
-        assert_eq!(
-            results.iter().find_map(|eq| (eq.unknowns.keys().len() == 1
-                && eq.unknowns.contains_key("X"))
-                .then_some(eq.output)),
-            Some((12939.0, 11091.0))
-        );
+        assert_eq!(results.get("X"), Some(&(12939.0, 11091.0)));
     }
 }
