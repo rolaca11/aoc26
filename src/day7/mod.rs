@@ -1,291 +1,224 @@
+use ndarray::{Array2, Zip, s};
+use ndarray_stats::QuantileExt;
 use regex::Regex;
-use std::fmt::{Display, Formatter};
-use std::iter::Sum;
-use std::ops::{Add, Div, Sub};
+use std::collections::HashMap;
+use std::fmt::Display;
+use std::ops::{Add, Mul, Neg, Sub};
 
-#[derive(Debug)]
-struct LocationStore {
-    locations: Vec<Location>,
+#[derive(Debug, Clone)]
+struct Equation {
+    unknowns: HashMap<String, f64>,
+    output: (f64, f64),
 }
 
-impl LocationStore {
-    fn find_route_to_position<'a>(
-        &'a self,
-        start_location: &'a Location,
-        visited: &Vec<&'a Location>,
-    ) -> Vec<(&'a Location, &'a Location)> {
-        let mut visited_locations = Vec::new();
-        let mut visited_connections = Vec::new();
-
-        visited_locations.push(start_location);
-
-        loop {
-            let to_visit = self
-                .locations
+impl Display for Equation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} = ({},{})",
+            self.unknowns
                 .iter()
-                .filter(|&loc| !visited.contains(&loc))
-                .filter(|&loc| !visited_locations.contains(&loc))
-                .filter_map(|loc| {
-                    visited_locations
-                        .iter()
-                        .find(|&visited| visited.references().contains(loc.id()))
-                        .map(|&from| (from, loc))
-                })
-                .collect::<Vec<_>>();
-
-            if to_visit.is_empty() {
-                break;
-            }
-
-            visited_locations.extend(to_visit.clone().into_iter().map(|(_, loc)| loc));
-            visited_connections.extend(to_visit);
-        }
-
-        for location in visited_locations {
-            println!("{}", location);
-
-            for (_, to) in visited_connections
-                .clone()
-                .iter()
-                .filter(|&&(from, _)| from == location)
-            {
-                println!("\t{}", to);
-            }
-        }
-
-        dbg!(visited_connections)
-    }
-
-    fn position(&self, target: &String, visited: &Vec<&Location>) -> Option<Coordinate> {
-        dbg!(target, visited);
-
-        if let Some(direct) = self
-            .locations
-            .iter()
-            .filter(|&loc| !visited.contains(&loc))
-            .filter(|&loc| loc.id() == target)
-            .map(|loc| loc.position(&self.find_route_to_position(loc, visited), self, visited))
-            .find_map(|position| position.ok())
-        {
-            return Some(direct);
-        }
-
-        if let Some(backwards) = self
-            .locations
-            .iter()
-            .filter(|&loc| !visited.contains(&loc))
-            .filter(|&loc| loc.references().contains(target))
-            .find_map(|loc| loc.position(&self.find_route_to_position(dbg!(loc), visited), self, visited).ok())
-        {
-            panic!("Can't do backwards yet {:?}", backwards);
-        }
-
-        dbg!("Can't find way to determine position", target);
-        None
+                .map(|(unknown, coefficient)| format!("{}×{}", coefficient, unknown))
+                .collect::<Vec<_>>()
+                .join(" + "),
+            self.output.0,
+            self.output.1
+        )
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
-struct Coordinate {
-    x: i32,
-    y: i32,
-}
-
-impl Coordinate {
-    fn new(xy: (i32, i32)) -> Self {
-        Self { x: xy.0, y: xy.1 }
-    }
-}
-
-impl Add for Coordinate {
+impl Add<Self> for Equation {
     type Output = Self;
 
     fn add(self, rhs: Self) -> Self::Output {
-        Self {
-            x: self.x + rhs.x,
-            y: self.y + rhs.y,
+        let mut unknowns = self.unknowns.clone();
+        for (unknown, coefficient) in rhs.unknowns {
+            unknowns
+                .entry(unknown)
+                .and_modify(|v| *v += coefficient)
+                .or_insert(coefficient);
+        }
+
+        Equation {
+            unknowns,
+            output: (self.output.0 + rhs.output.0, self.output.1 + rhs.output.1),
         }
     }
 }
 
-impl Sub for Coordinate {
+impl Mul<f64> for Equation {
+    type Output = Self;
+
+    fn mul(self, rhs: f64) -> Self::Output {
+        Equation {
+            unknowns: self
+                .unknowns
+                .into_iter()
+                .map(|(unknown, coefficient)| (unknown, coefficient * rhs))
+                .collect(),
+            output: (self.output.0 * rhs, self.output.1 * rhs),
+        }
+    }
+}
+
+impl Neg for Equation {
+    type Output = Equation;
+
+    fn neg(self) -> Self::Output {
+        self * -1.0
+    }
+}
+
+impl Sub<Self> for Equation {
     type Output = Self;
 
     fn sub(self, rhs: Self) -> Self::Output {
-        Self {
-            x: self.x - rhs.x,
-            y: self.y - rhs.y,
-        }
+        self + -rhs
     }
 }
 
-impl Div<i32> for Coordinate {
-    type Output = Self;
+fn parse(input: String) -> Vec<Equation> {
+    let mut equations: Vec<Equation> = Vec::new();
 
-    fn div(self, rhs: i32) -> Self::Output {
-        Self {
-            x: self.x / rhs,
-            y: self.y / rhs,
-        }
+    let regex_fixed = Regex::new(r"(?m)^([A-Z]+) is at (\d+),(\d+)$").unwrap();
+    let regex_relative =
+        Regex::new(r"(?m)^([A-Z]+) is ([+-]\d+),([+-]\d+) from ([A-Z]+)$").unwrap();
+    let regex_between = Regex::new(r"(?m)^([A-Z]+) is between ([A-Z]+) and ([A-Z]+)$").unwrap();
+
+    for capture in regex_fixed.captures_iter(&*input) {
+        let (_, [id, x, y]) = capture.extract();
+
+        equations.push(Equation {
+            unknowns: HashMap::from([(id.to_string(), 1.0)]),
+            output: (x.parse().unwrap(), y.parse().unwrap()),
+        });
     }
+
+    for capture in regex_relative.captures_iter(&*input) {
+        let (_, [id, dx, dy, anchor]) = capture.extract();
+
+        equations.push(Equation {
+            unknowns: HashMap::from([(id.to_string(), 1.0), (anchor.to_string(), -1.0)]),
+            output: (dx.parse().unwrap(), dy.parse().unwrap()),
+        });
+    }
+
+    for capture in regex_between.captures_iter(&*input) {
+        let (_, [id, a, b]) = capture.extract();
+
+        equations.push(Equation {
+            unknowns: HashMap::from([
+                (id.to_string(), 2.0),
+                (a.to_string(), -1.0),
+                (b.to_string(), -1.0),
+            ]),
+            output: (0.0, 0.0),
+        });
+    }
+
+    equations
 }
 
-impl Sum<Coordinate> for Coordinate {
-    fn sum<I: Iterator<Item = Coordinate>>(iter: I) -> Self {
-        iter.fold(Coordinate { x: 0, y: 0 }, |a, b| a + b)
-    }
-}
+fn into_matrix(equations: &Vec<Equation>) -> (Array2<f64>, Vec<String>) {
+    let unknowns = {
+        let mut v: Vec<_> = equations
+            .iter()
+            .flat_map(|e| e.unknowns.keys().cloned())
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    };
 
-impl Display for Location {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Location::Fixed { id, pos } => write!(f, "{} is at {},{}", id, pos.x, pos.y),
-            Location::Relative { id, offset, anchor } => {
-                write!(f, "{} is {},{} from {}", id, offset.x, offset.y, anchor)
+    (
+        Array2::from_shape_fn((equations.len(), unknowns.len() + 2), |(row, col)| {
+            if col == unknowns.len() {
+                return equations[row].output.0;
             }
-            Location::Between { id, a, b } => write!(f, "{} is between {} and {}", id, a, b),
-        }
-    }
-}
 
-#[derive(Eq, PartialEq, Hash, Debug, Clone)]
-enum Location {
-    Fixed {
-        id: String,
-        pos: Coordinate,
-    },
-    Relative {
-        id: String,
-        anchor: String,
-        offset: Coordinate,
-    },
-    Between {
-        id: String,
-        a: String,
-        b: String,
-    },
-}
-
-impl Location {
-    fn position<'a>(
-        &'a self,
-        connections: &Vec<(&'a Location, &'a Location)>,
-        store: &LocationStore,
-        visited: &Vec<&'a Location>,
-    ) -> Result<Coordinate, &'a Location> {
-        let visited = &visited.iter().copied().chain([self]).collect();
-        match self {
-            Location::Fixed { pos, .. } => dbg!(Ok(pos.clone())),
-            Location::Relative { anchor, offset, .. } => {
-                let anchor =
-                    match connections
-                        .iter()
-                        .find(|(from, _)| *from == self)
-                        .map(|(_, to)| {
-                            to.position(
-                                connections,
-                                store,
-                                visited,
-                            )
-                        }) {
-                        Some(to) => to?,
-                        None => store.position(anchor, visited)
-                            .or_else(|| store.position(self.id(), visited))
-                            .ok_or(self)?,
-                    };
-
-                dbg!(Ok(anchor + *offset))
+            if col == unknowns.len() + 1 {
+                return equations[row].output.1;
             }
-            Location::Between { .. } => {
-                let conns = connections
-                    .iter()
-                    .filter(|(from, _)| *from == self)
-                    .map(|(_, to)| {
-                        to.position(connections, store, visited)
-                            .or_else(|err| store.position(to.id(), visited).ok_or(err))
-                    })
-                    .collect::<Vec<_>>();
 
-                if conns.len() != 2 {
-                    if let Some(retry) = store.position(self.id(), visited) {
-                        return Ok(retry);
-                    }
+            equations[row]
+                .unknowns
+                .get(&unknowns[col])
+                .copied()
+                .unwrap_or(0.0)
+        }),
+        unknowns,
+    )
+}
 
-                    return Err(self);
-                }
+fn to_row_echelon(matrix: Array2<f64>) -> Array2<f64> {
+    let mut matrix = matrix.clone();
 
-                dbg!(Ok(
-                    conns.clone().into_iter().sum::<Result<Coordinate, _>>()? / conns.len() as i32
-                ))
+    let mut pivot_row = 0;
+    let mut pivot_col = 0;
+
+    while pivot_col < matrix.ncols() - 2 && pivot_row < matrix.nrows() {
+        let i_max = pivot_row
+            + matrix
+                .slice(s![pivot_row.., pivot_col])
+                .map(|i| i.abs())
+                .argmax()
+                .unwrap();
+
+        if matrix[(i_max, pivot_col)].abs() < 1e-9 {
+            pivot_col += 1;
+            continue;
+        }
+
+        if pivot_row != i_max {
+            let (mut row_a, mut row_b) = matrix.multi_slice_mut((s![pivot_row, ..], s![i_max, ..]));
+            Zip::from(&mut row_a)
+                .and(&mut row_b)
+                .for_each(std::mem::swap);
+        }
+
+        for row in 0..matrix.nrows() {
+            if row == pivot_row {
+                continue;
+            }
+
+            let pivot = matrix[(row, pivot_col)];
+            if pivot.abs() < 1e-9 {
+                continue;
+            }
+
+            let coefficient = pivot / matrix[(pivot_row, pivot_col)];
+
+            matrix[(row, pivot_col)] = 0.0;
+
+            for column in pivot_col + 1..matrix.ncols() {
+                matrix[(row, column)] -= matrix[(pivot_row, column)] * coefficient;
             }
         }
+
+        let pivot_coefficient = matrix[(pivot_row, pivot_col)];
+        *matrix.slice_mut(s![pivot_row, ..]) /= pivot_coefficient;
+
+        pivot_row += 1;
+        pivot_col += 1;
     }
 
-    fn id(&self) -> &String {
-        match self {
-            Location::Fixed { id, .. } => id,
-            Location::Relative { id, .. } => id,
-            Location::Between { id, .. } => id,
-        }
-    }
-
-    fn references(&self) -> Vec<String> {
-        match self {
-            Location::Fixed { .. } => vec![],
-            Location::Relative { anchor, .. } => vec![anchor.clone()],
-            Location::Between { a, b, .. } => vec![a.clone(), b.clone()],
-        }
-    }
-
-    fn parse(input: &str) -> Self {
-        let regex_fixed = Regex::new(r"^([A-Z]+) is at (\d+),(\d+)$").unwrap();
-        let regex_relative =
-            Regex::new(r"^([A-Z]+) is ([+-]\d+),([+-]\d+) from ([A-Z]+)$").unwrap();
-        let regex_between = Regex::new(r"(?m)^([A-Z]+) is between ([A-Z]+) and ([A-Z]+)$").unwrap();
-
-        if let Some(capture) = regex_fixed.captures(input) {
-            let (_, [id, x, y]) = capture.extract();
-
-            return Location::Fixed {
-                id: id.to_string(),
-                pos: Coordinate {
-                    x: x.parse().unwrap(),
-                    y: y.parse().unwrap(),
-                },
-            };
-        }
-
-        if let Some(capture) = regex_relative.captures(input) {
-            let (_, [id, dx, dy, anchor]) = capture.extract();
-
-            return Location::Relative {
-                id: id.to_string(),
-                offset: Coordinate {
-                    x: dx.parse().unwrap(),
-                    y: dy.parse().unwrap(),
-                },
-                anchor: anchor.to_string(),
-            };
-        }
-
-        if let Some(capture) = regex_between.captures(input) {
-            let (_, [id, a, b]) = capture.extract();
-
-            return Location::Between {
-                id: id.to_string(),
-                a: a.to_string(),
-                b: b.to_string(),
-            };
-        }
-
-        panic!("Invalid input format");
-    }
+    matrix
 }
 
-fn parse(input: String) -> LocationStore {
-    LocationStore {
-        locations: input.lines().map(Location::parse).collect(),
-    }
+fn to_equations(matrix: Array2<f64>, labels: Vec<String>) -> Vec<Equation> {
+    matrix
+        .rows()
+        .into_iter()
+        .map(|row| Equation {
+            unknowns: labels
+                .iter()
+                .enumerate()
+                .map(|(col, label)| (label.clone(), row[col]))
+                .filter(|(_, row)| row != &0.0)
+                .collect(),
+            output: (row[row.len() - 2], row[row.len() - 1]),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -297,16 +230,23 @@ mod tests {
     fn test_parse() {
         let store = parse(read_to_string("src/day7/example").unwrap());
 
-        println!("{:?}", store);
+        for equation in &store {
+            println!("{}", equation);
+        }
     }
 
     #[test]
     fn part1_example() {
         let store = parse(read_to_string("src/day7/example").unwrap());
 
+        let (matrix, unknowns) = into_matrix(&store);
+        let results = to_equations(to_row_echelon(matrix), unknowns);
+
         assert_eq!(
-            store.position(&"SHOVEL".to_string(), &vec![]),
-            Some(Coordinate::new((10185, 13797)))
+            results.iter().find_map(|eq| (eq.unknowns.keys().len() == 1
+                && eq.unknowns.contains_key("SHOVEL"))
+            .then_some(eq.output)),
+            Some((10185.0, 13797.0))
         );
     }
 
@@ -314,19 +254,14 @@ mod tests {
     fn part1() {
         let store = parse(read_to_string("src/day7/input").unwrap());
 
-        assert_eq!(
-            store.position(&"SHOVEL".to_string(), &vec![]),
-            Some(Coordinate::new((10473, 16877)))
-        );
-    }
-
-    #[test]
-    fn part2_example() {
-        let store = parse(read_to_string("src/day7/example").unwrap());
+        let (matrix, unknowns) = into_matrix(&store);
+        let results = to_equations(to_row_echelon(matrix), unknowns);
 
         assert_eq!(
-            store.position(&"X".to_string(), &vec![]),
-            Some(Coordinate::new((280, 171)))
+            results.iter().find_map(|eq| (eq.unknowns.keys().len() == 1
+                && eq.unknowns.contains_key("SHOVEL"))
+            .then_some(eq.output)),
+            Some((10473.0, 16877.0))
         );
     }
 
@@ -334,9 +269,14 @@ mod tests {
     fn part2() {
         let store = parse(read_to_string("src/day7/input").unwrap());
 
+        let (matrix, unknowns) = into_matrix(&store);
+        let results = to_equations(to_row_echelon(matrix), unknowns);
+
         assert_eq!(
-            store.position(&"X".to_string(), &vec![]),
-            Some(Coordinate::new((10473, 16877)))
+            results.iter().find_map(|eq| (eq.unknowns.keys().len() == 1
+                && eq.unknowns.contains_key("X"))
+                .then_some(eq.output)),
+            Some((12939.0, 11091.0))
         );
     }
 }

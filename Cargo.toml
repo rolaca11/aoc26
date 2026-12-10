@@ -5,3 +5,4 @@ edition = "2024"
 [dependencies]
 regex = "1.13.2"
 ndarray = "0.17.2"
+ndarray-stats = "0.7.0"
