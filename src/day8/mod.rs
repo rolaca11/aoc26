@@ -1,4 +1,4 @@
-fn parse(input: String) -> (String, i64, i64) {
+fn parse(input: &String) -> (String, u64, u64) {
     let lines = input.lines().collect::<Vec<_>>();
 
     (
@@ -8,11 +8,11 @@ fn parse(input: String) -> (String, i64, i64) {
     )
 }
 
-fn inverse_termial(n: i64) -> f64 {
-    (((n as f64) * 8.0 + 1.0).sqrt() - 1.0) / 2.0
+fn inverse_termial(n: u64) -> u64 {
+    ((((n as u128) * 8 + 1).isqrt() - 1) / 2) as u64
 }
 
-fn termial(n: i64) -> i64 {
+fn termial(n: u64) -> u64 {
     (n * (n + 1)) / 2
 }
 
@@ -21,35 +21,34 @@ fn termial(n: i64) -> i64 {
 /// |---|---|---|---|---|---|---|---|---|---|----|----|----|----|----|----|----|----|----|----|----|
 /// | 0 | 1 | 0 | 2 | 1 | 0 | 3 | 2 | 1 | 0 | 4  | 3  | 2  | 1  | 0  | 5  | 4  | 3  | 2  | 1  | 0  |
 /// | 0 | 1 | 1 | 2 | 2 | 2 | 3 | 3 | 3 | 3 | 4  | 4  | 4  | 4  | 4  | 5  | 5  | 5  | 5  | 5  | 5  |
-fn source(seed_len: usize, n: i64) -> i64 {
-    if n < seed_len as i64 {
+fn source(seed_len: u64, n: u64) -> u64 {
+    if n < seed_len {
         return n;
     }
 
-    let n = n - seed_len as i64;
-    let step = inverse_termial(n + 1).ceil() as i64;
-    (step - 1) + (step - ((n - termial(step - 1)) % (step)) - 1)
+    let n = n - seed_len;
+    let step = inverse_termial(n);
+    let block_start = termial(step);
+    let offset = n - block_start;
+
+    2 * step - offset
 }
 
-fn infer_seed_location(seed_len: usize, n: i64) -> usize {
-    let mut i = source(seed_len, n);
+fn infer_seed_location(seed_len: u64, n: u64) -> usize {
+    let mut i = n;
 
-    while i >= seed_len as i64 {
+    while i >= seed_len {
         i = source(seed_len, i);
     }
 
     i as usize
 }
 
-fn infer_password(seed: String, start: i64, length: i64) -> String {
-    let char = seed.chars().collect::<Vec<_>>();
-
-    let mut result = vec![];
-    for i in start - 1..start - 1 + length {
-        result.push(char[infer_seed_location(seed.len(), i)]);
-    }
-
-    result.iter().collect()
+fn infer_password(seed: &String, start: u64, length: u64) -> String {
+    let chars: Vec<char> = seed.chars().collect();
+    (start - 1..start - 1 + length)
+        .map(|i| chars[infer_seed_location(chars.len() as u64, i)])
+        .collect()
 }
 
 #[cfg(test)]
@@ -60,7 +59,7 @@ mod tests {
     #[test]
     fn test_parse() {
         assert_eq!(
-            parse(read_to_string("src/day8/example").unwrap()),
+            parse(&read_to_string("src/day8/example").unwrap()),
             ("abcde".to_string(), 60, 8)
         );
     }
@@ -97,37 +96,37 @@ mod tests {
 
     #[test]
     fn part1_example() {
-        let (seed, start, length) = parse(read_to_string("src/day8/example").unwrap());
+        let (seed, start, length) = parse(&read_to_string("src/day8/example").unwrap());
 
         assert_eq!(
-            infer_password(seed, start as i64, length as i64),
+            infer_password(&seed, start, length),
             "dceacbed"
         );
     }
 
     #[test]
     fn part1() {
-        let (seed, start, length) = parse(read_to_string("src/day8/input").unwrap());
+        let (seed, start, length) = parse(&read_to_string("src/day8/input").unwrap());
 
-        assert_eq!(infer_password(seed, start as i64, length as i64), "pbbkcsppkvwspbtv");
+        assert_eq!(infer_password(&seed, start, length), "pbbkcsppkvwspbtv");
     }
 
     #[test]
     fn part2_example() {
-        let (seed, start, length) = parse(read_to_string("src/day8/example").unwrap());
+        let (seed, start, length) = parse(&read_to_string("src/day8/example").unwrap());
 
         assert_eq!(
-            infer_password(seed, start + 100000000000000, length),
+            infer_password(&seed, start + 100000000000000, length),
             "edebcaac"
         );
     }
 
     #[test]
     fn part2() {
-        let (seed, start, length) = parse(read_to_string("src/day8/input").unwrap());
+        let (seed, start, length) = parse(&read_to_string("src/day8/input").unwrap());
 
         assert_eq!(
-            infer_password(seed, start + 100_000_000_000_000, length),
+            infer_password(&seed, start + 100_000_000_000_000, length),
             "kpsctvwsckbtvwps"
         );
     }
