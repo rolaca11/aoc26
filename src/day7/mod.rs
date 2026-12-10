@@ -3,7 +3,6 @@ use ndarray_linalg::LeastSquaresSvd;
 use regex::Regex;
 use std::collections::HashMap;
 use std::fmt::Display;
-use std::ops::{Add, Mul, Neg, Sub};
 
 #[derive(Debug, Clone)]
 struct Equation {
@@ -24,56 +23,6 @@ impl Display for Equation {
             self.output.0,
             self.output.1
         )
-    }
-}
-
-impl Add<Self> for Equation {
-    type Output = Self;
-
-    fn add(self, rhs: Self) -> Self::Output {
-        let mut unknowns = self.unknowns.clone();
-        for (unknown, coefficient) in rhs.unknowns {
-            unknowns
-                .entry(unknown)
-                .and_modify(|v| *v += coefficient)
-                .or_insert(coefficient);
-        }
-
-        Equation {
-            unknowns,
-            output: (self.output.0 + rhs.output.0, self.output.1 + rhs.output.1),
-        }
-    }
-}
-
-impl Mul<f64> for Equation {
-    type Output = Self;
-
-    fn mul(self, rhs: f64) -> Self::Output {
-        Equation {
-            unknowns: self
-                .unknowns
-                .into_iter()
-                .map(|(unknown, coefficient)| (unknown, coefficient * rhs))
-                .collect(),
-            output: (self.output.0 * rhs, self.output.1 * rhs),
-        }
-    }
-}
-
-impl Neg for Equation {
-    type Output = Equation;
-
-    fn neg(self) -> Self::Output {
-        self * -1.0
-    }
-}
-
-impl Sub<Self> for Equation {
-    type Output = Self;
-
-    fn sub(self, rhs: Self) -> Self::Output {
-        self + -rhs
     }
 }
 
