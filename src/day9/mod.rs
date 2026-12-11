@@ -1,7 +1,7 @@
+use crate::day9::Direction::{Bottom, Left, Right, Top};
 use ndarray::{Array2, Axis, Ix};
 use std::fmt::{Display, Formatter};
 use std::ops::Neg;
-use crate::day9::Direction::{Bottom, Left, Right, Top};
 
 #[derive(PartialEq, Eq, Copy, Clone, Debug)]
 enum Direction {
@@ -166,38 +166,28 @@ impl Pcb {
             return connections;
         }
 
-        [
-            Top,
-            Bottom,
-            Left,
-            Right,
-        ]
-        .into_iter()
-        .filter(|&direction| self.can_connect_to_neighbor((x, y), direction))
-        .collect()
+        [Top, Bottom, Left, Right]
+            .into_iter()
+            .filter(|&direction| self.can_connect_to_neighbor((x, y), direction))
+            .collect()
     }
 
     fn required_connections_of(&self, (x, y): (usize, usize)) -> Vec<Direction> {
-        [
-            Top,
-            Bottom,
-            Left,
-            Right,
-        ]
-        .into_iter()
-        .filter(|&direction| self.can_connect_to_neighbor((x, y), direction))
-        .filter_map(|direction| {
-            self.neighbor((x, y), direction)
-                .map(|tile| (direction, tile))
-        })
-        .filter_map(|(direction, tile)| {
-            matches!(tile.tile_type, PcbTileType::Trace(_)).then(|| direction)
-        })
-        .collect()
+        [Top, Bottom, Left, Right]
+            .into_iter()
+            .filter(|&direction| self.can_connect_to_neighbor((x, y), direction))
+            .filter_map(|direction| {
+                self.neighbor((x, y), direction)
+                    .map(|tile| (direction, tile))
+            })
+            .filter_map(|(direction, (tile, _))| {
+                matches!(tile.tile_type, PcbTileType::Trace(_)).then(|| direction)
+            })
+            .collect()
     }
 
     fn can_connect_to_neighbor(&self, (x, y): (usize, usize), direction: Direction) -> bool {
-        if let Some(top) = self.neighbor((x, y), direction) {
+        if let Some((top, _)) = self.neighbor((x, y), direction) {
             if matches!(top.tile_type, PcbTileType::DamagedTrace) {
                 return true;
             }
@@ -211,10 +201,45 @@ impl Pcb {
         false
     }
 
-    fn neighbor(&self, (x, y): (usize, usize), direction: Direction) -> Option<&PcbTile> {
+    fn direction_causes_circle(&self, pos: (usize, usize), direction: Direction) -> bool {
+        let required_connections = self.required_connections_of(pos);
+        if required_connections.len() != 1 {
+            return false;
+        }
+
+        let required_connection = required_connections[0];
+
+        self.find_other_end_of_wires(pos, required_connection)
+            == self.neighbor(pos, direction).unwrap().1
+    }
+
+    fn find_other_end_of_wires(&self, pos: (usize, usize), from: Direction) -> (usize, usize) {
+        let mut pos = pos;
+        let mut from = from;
+
+        loop {
+            let (tile, new_pos) = self.neighbor(pos, from).unwrap();
+            match tile.tile_type {
+                PcbTileType::Trace(directions) => {
+                    from = directions
+                        .into_iter()
+                        .find(|&direction| direction != -from)
+                        .unwrap();
+                    pos = new_pos;
+                }
+                _ => return new_pos,
+            }
+        }
+    }
+
+    fn neighbor(
+        &self,
+        (x, y): (usize, usize),
+        direction: Direction,
+    ) -> Option<(&PcbTile, (usize, usize))> {
         let nx = x.checked_add_signed(direction.diff().0)?;
         let ny = y.checked_add_signed(direction.diff().1)?;
-        self.tiles.get((nx, ny))
+        self.tiles.get((nx, ny)).map(|tile| (tile, (nx, ny)))
     }
 
     fn repair_traces(&mut self) -> Vec<(Ix, Ix)> {
@@ -245,9 +270,51 @@ impl Pcb {
         }
     }
 
+    fn deduce_trace(&self, pos: (usize, usize)) -> Option<PcbTile> {
+        let possible_connections = self.possible_connections_of(pos)
+            .into_iter()
+            .filter(|&dir| !self.direction_causes_circle(pos, dir))
+            .collect::<Vec<_>>()
+            .as_array()
+            .copied()
+            .map(|dirs| dirs);
+
+        if let Some(dirs) = possible_connections {
+            return Some(PcbTile {
+                tile_type: PcbTileType::Trace(dirs),
+            });
+        }
+
+        None
+    }
+
+    fn deduce_traces(&mut self) -> Vec<(Ix, Ix)> {
+        let deductions: Vec<_> = self
+            .tiles
+            .indexed_iter()
+            .filter(|(_, tile)| matches!(tile.tile_type, PcbTileType::DamagedTrace))
+            .filter_map(|(pos, _)| self.deduce_trace(pos).map(|tile| (pos, tile)))
+            .collect();
+
+        for (pos, tile) in deductions.clone() {
+            self.tiles[pos] = tile;
+        }
+
+        deductions.iter().map(|(pos, _)| *pos).collect()
+    }
+
+    fn deduce_all_traces(&mut self) {
+        loop {
+            if self.deduce_traces().len() == 0 {
+                break;
+            };
+        }
+    }
+
     fn manufacture_time(&self) -> usize {
-        self.tiles.indexed_iter()
-            .map(|((x, y), tile)| tile.tile_type.cost() * (1 + y + 1000*x))
+        self.tiles
+            .indexed_iter()
+            .map(|((x, y), tile)| tile.tile_type.cost() * (1 + y + 1000 * x))
             .sum()
     }
 }
@@ -298,26 +365,15 @@ mod tests {
             parse("...").possible_connections_of((1, 0)),
             vec![Left, Right]
         );
-        assert_eq!(
-            parse("..#").possible_connections_of((1, 0)),
-            vec![Left]
-        );
-        assert_eq!(
-            parse("..F").possible_connections_of((1, 0)),
-            vec![Left]
-        );
+        assert_eq!(parse("..#").possible_connections_of((1, 0)), vec![Left]);
+        assert_eq!(parse("..F").possible_connections_of((1, 0)), vec![Left]);
         assert_eq!(
             parse("..-").possible_connections_of((1, 0)),
             vec![Left, Right]
         );
         assert_eq!(
             parse("...\n...\n...").possible_connections_of((1, 1)),
-            vec![
-                Top,
-                Bottom,
-                Left,
-                Right
-            ]
+            vec![Top, Bottom, Left, Right]
         );
         assert_eq!(
             parse(".#.\n...\n...").possible_connections_of((1, 1)),
@@ -334,6 +390,8 @@ mod tests {
         let reference_pcb = parse(read_to_string("src/day9/reference1").unwrap().as_str());
         let mut pcb = parse(read_to_string("src/day9/example1").unwrap().as_str());
         pcb.repair_all_traces();
+
+        println!("{}", pcb);
 
         assert_eq!(pcb, reference_pcb);
     }
@@ -385,5 +443,52 @@ mod tests {
         pcb.repair_all_traces();
 
         assert_eq!(pcb.manufacture_time(), 7976009703);
+    }
+
+    #[test]
+    fn test_find_other_end_of_wires() {
+        let pcb = parse(read_to_string("src/day9/reference1").unwrap().as_str());
+
+        assert_eq!(pcb.find_other_end_of_wires((1, 1), Left), (2, 1));
+    }
+
+    #[test]
+    fn test_direction_causes_circle() {
+        let pcb = parse(read_to_string("src/day9/reference1").unwrap().as_str());
+
+        assert!(pcb.direction_causes_circle((1, 1), Right));
+    }
+
+    #[test]
+    fn test_deduce_trace() {
+        let pcb = parse(read_to_string("src/day9/reference1").unwrap().as_str());
+
+        assert_eq!(pcb.deduce_trace((1, 1)), Some(PcbTile {
+            tile_type: PcbTileType::Trace([Bottom, Left])
+        }));
+    }
+
+    #[test]
+    fn part2_example1() {
+        let mut pcb = parse(read_to_string("src/day9/example1").unwrap().as_str());
+        pcb.deduce_all_traces();
+
+        assert_eq!(pcb.manufacture_time(), 662985);
+    }
+
+    #[test]
+    fn part2_example2() {
+        let mut pcb = parse(read_to_string("src/day9/example2").unwrap().as_str());
+        pcb.deduce_all_traces();
+
+        assert_eq!(pcb.manufacture_time(), 2663193);
+    }
+
+    #[test]
+    fn part2() {
+        let mut pcb = parse(read_to_string("src/day9/input").unwrap().as_str());
+        pcb.deduce_all_traces();
+
+        assert_eq!(pcb.manufacture_time(), 8752893467);
     }
 }
