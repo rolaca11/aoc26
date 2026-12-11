@@ -36,18 +36,18 @@ impl Neg for Direction {
 }
 
 #[derive(Eq, Copy, Clone, Debug)]
-enum PcbTileType {
+enum PcbTile {
     Obstruction,
     DamagedTrace,
     Trace([Direction; 2]),
 }
 
-impl PcbTileType {
+impl PcbTile {
     fn cost(&self) -> usize {
         match self {
-            PcbTileType::Obstruction => 0,
-            PcbTileType::DamagedTrace => 0,
-            PcbTileType::Trace(directions) => match directions {
+            PcbTile::Obstruction => 0,
+            PcbTile::DamagedTrace => 0,
+            PcbTile::Trace(directions) => match directions {
                 [Left, Right] | [Right, Left] => 3,
                 [Top, Bottom] | [Bottom, Top] => 2,
                 [Bottom, Right] | [Right, Bottom] => 5,
@@ -60,12 +60,12 @@ impl PcbTileType {
     }
 }
 
-impl PartialEq for PcbTileType {
+impl PartialEq for PcbTile {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (PcbTileType::Obstruction, PcbTileType::Obstruction)
-            | (PcbTileType::DamagedTrace, PcbTileType::DamagedTrace) => true,
-            (PcbTileType::Trace([a, b]), PcbTileType::Trace([c, d])) => {
+            (PcbTile::Obstruction, PcbTile::Obstruction)
+            | (PcbTile::DamagedTrace, PcbTile::DamagedTrace) => true,
+            (PcbTile::Trace([a, b]), PcbTile::Trace([c, d])) => {
                 (a == c && b == d) || (a == d && b == c)
             }
             _ => false,
@@ -73,44 +73,17 @@ impl PartialEq for PcbTileType {
     }
 }
 
-#[derive(Eq, Copy, Clone, Debug)]
-struct PcbTile {
-    tile_type: PcbTileType,
-}
-
-impl PartialEq for PcbTile {
-    fn eq(&self, other: &Self) -> bool {
-        self.tile_type == other.tile_type
-    }
-}
-
 impl From<char> for PcbTile {
     fn from(value: char) -> Self {
         match value {
-            '#' => Self {
-                tile_type: PcbTileType::Obstruction,
-            },
-            '.' => Self {
-                tile_type: PcbTileType::DamagedTrace,
-            },
-            '-' => Self {
-                tile_type: PcbTileType::Trace([Left, Right]),
-            },
-            '|' => Self {
-                tile_type: PcbTileType::Trace([Top, Bottom]),
-            },
-            'F' => Self {
-                tile_type: PcbTileType::Trace([Bottom, Right]),
-            },
-            'J' => Self {
-                tile_type: PcbTileType::Trace([Left, Top]),
-            },
-            'L' => Self {
-                tile_type: PcbTileType::Trace([Top, Right]),
-            },
-            '7' => Self {
-                tile_type: PcbTileType::Trace([Left, Bottom]),
-            },
+            '#' => PcbTile::Obstruction,
+            '.' => PcbTile::DamagedTrace,
+            '-' => PcbTile::Trace([Left, Right]),
+            '|' => PcbTile::Trace([Top, Bottom]),
+            'F' => PcbTile::Trace([Bottom, Right]),
+            'J' => PcbTile::Trace([Left, Top]),
+            'L' => PcbTile::Trace([Top, Right]),
+            '7' => PcbTile::Trace([Left, Bottom]),
             _ => panic!("Invalid char: {}", value),
         }
     }
@@ -121,7 +94,7 @@ struct Pcb {
     tiles: Array2<PcbTile>,
 }
 
-impl Display for PcbTileType {
+impl Display for PcbTile {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         use Direction::*;
 
@@ -129,9 +102,9 @@ impl Display for PcbTileType {
             f,
             "{}",
             match self {
-                PcbTileType::Obstruction => "#",
-                PcbTileType::DamagedTrace => ".",
-                PcbTileType::Trace(directions) => match directions {
+                PcbTile::Obstruction => "#",
+                PcbTile::DamagedTrace => ".",
+                PcbTile::Trace(directions) => match directions {
                     [Left, Right] | [Right, Left] => "─",
                     [Top, Bottom] | [Bottom, Top] => "│",
                     [Bottom, Right] | [Right, Bottom] => "┌",
@@ -145,18 +118,12 @@ impl Display for PcbTileType {
     }
 }
 
-impl Display for PcbTile {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        self.tile_type.fmt(f)
-    }
-}
-
 impl Pcb {
     fn possible_connections_of(&self, (x, y): (usize, usize)) -> Vec<Direction> {
-        if let Some(result) = match self.tiles[(x, y)].tile_type {
-            PcbTileType::Obstruction => Some(vec![]),
-            PcbTileType::DamagedTrace => None,
-            PcbTileType::Trace(directions) => Some(Vec::from(directions)),
+        if let Some(result) = match self.tiles[(x, y)] {
+            PcbTile::Obstruction => Some(vec![]),
+            PcbTile::DamagedTrace => None,
+            PcbTile::Trace(directions) => Some(Vec::from(directions)),
         } {
             return result;
         }
@@ -181,18 +148,18 @@ impl Pcb {
                     .map(|tile| (direction, tile))
             })
             .filter_map(|(direction, (tile, _))| {
-                matches!(tile.tile_type, PcbTileType::Trace(_)).then(|| direction)
+                matches!(tile, PcbTile::Trace(_)).then(|| direction)
             })
             .collect()
     }
 
     fn can_connect_to_neighbor(&self, (x, y): (usize, usize), direction: Direction) -> bool {
         if let Some((top, _)) = self.neighbor((x, y), direction) {
-            if matches!(top.tile_type, PcbTileType::DamagedTrace) {
+            if matches!(top, PcbTile::DamagedTrace) {
                 return true;
             }
 
-            if matches!(top.tile_type, PcbTileType::Trace(directions) if directions.contains(&-direction))
+            if matches!(top, PcbTile::Trace(directions) if directions.contains(&-direction))
             {
                 return true;
             }
@@ -219,11 +186,11 @@ impl Pcb {
 
         loop {
             let (tile, new_pos) = self.neighbor(pos, from).unwrap();
-            match tile.tile_type {
-                PcbTileType::Trace(directions) => {
-                    from = directions
+            match tile {
+                PcbTile::Trace(directions) => {
+                    from = *directions
                         .into_iter()
-                        .find(|&direction| direction != -from)
+                        .find(|&direction| *direction != -from)
                         .unwrap();
                     pos = new_pos;
                 }
@@ -246,7 +213,7 @@ impl Pcb {
         let repairs: Vec<_> = self
             .tiles
             .indexed_iter()
-            .filter(|(_, tile)| tile.tile_type == PcbTileType::DamagedTrace)
+            .filter(|&(_, &tile)| tile == PcbTile::DamagedTrace)
             .filter_map(|(pos, _)| {
                 self.possible_connections_of(pos)
                     .as_array()
@@ -256,7 +223,7 @@ impl Pcb {
             .collect();
 
         for (pos, dirs) in repairs.clone() {
-            self.tiles[pos].tile_type = PcbTileType::Trace(dirs);
+            self.tiles[pos] = PcbTile::Trace(dirs);
         }
 
         repairs.iter().map(|(pos, _)| *pos).collect()
@@ -280,9 +247,7 @@ impl Pcb {
             .map(|dirs| dirs);
 
         if let Some(dirs) = possible_connections {
-            return Some(PcbTile {
-                tile_type: PcbTileType::Trace(dirs),
-            });
+            return Some(PcbTile::Trace(dirs));
         }
 
         None
@@ -292,7 +257,7 @@ impl Pcb {
         let deductions: Vec<_> = self
             .tiles
             .indexed_iter()
-            .filter(|(_, tile)| matches!(tile.tile_type, PcbTileType::DamagedTrace))
+            .filter(|(_, tile)| matches!(tile, PcbTile::DamagedTrace))
             .filter_map(|(pos, _)| self.deduce_trace(pos).map(|tile| (pos, tile)))
             .collect();
 
@@ -314,7 +279,7 @@ impl Pcb {
     fn manufacture_time(&self) -> usize {
         self.tiles
             .indexed_iter()
-            .map(|((x, y), tile)| tile.tile_type.cost() * (1 + y + 1000 * x))
+            .map(|((x, y), tile)| tile.cost() * (1 + y + 1000 * x))
             .sum()
     }
 }
@@ -463,9 +428,7 @@ mod tests {
     fn test_deduce_trace() {
         let pcb = parse(read_to_string("src/day9/reference1").unwrap().as_str());
 
-        assert_eq!(pcb.deduce_trace((1, 1)), Some(PcbTile {
-            tile_type: PcbTileType::Trace([Bottom, Left])
-        }));
+        assert_eq!(pcb.deduce_trace((1, 1)), Some(PcbTile::Trace([Bottom, Left])));
     }
 
     #[test]
