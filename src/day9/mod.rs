@@ -237,6 +237,14 @@ impl Pcb {
         repairs.iter().map(|(pos, _)| *pos).collect()
     }
 
+    fn repair_all_traces(&mut self) {
+        loop {
+            if self.repair_traces().len() == 0 {
+                break;
+            };
+        }
+    }
+
     fn manufacture_time(&self) -> usize {
         self.tiles.indexed_iter()
             .map(|((x, y), tile)| tile.tile_type.cost() * (1 + y + 1000*x))
@@ -325,14 +333,7 @@ mod tests {
     fn test_repair_example1() {
         let reference_pcb = parse(read_to_string("src/day9/reference1").unwrap().as_str());
         let mut pcb = parse(read_to_string("src/day9/example1").unwrap().as_str());
-
-        loop {
-            if pcb.repair_traces().len() == 0 {
-                break;
-            };
-        }
-
-        println!("{}\n\n{}", pcb, reference_pcb);
+        pcb.repair_all_traces();
 
         assert_eq!(pcb, reference_pcb);
     }
@@ -341,14 +342,7 @@ mod tests {
     fn test_repair_example2() {
         let reference_pcb = parse(read_to_string("src/day9/reference2").unwrap().as_str());
         let mut pcb = parse(read_to_string("src/day9/example2").unwrap().as_str());
-
-        loop {
-            if pcb.repair_traces().len() == 0 {
-                break;
-            };
-        }
-
-        println!("{}\n\n{}", pcb, reference_pcb);
+        pcb.repair_all_traces();
 
         assert_eq!(pcb, reference_pcb);
     }
@@ -356,12 +350,7 @@ mod tests {
     #[test]
     fn part1_example1() {
         let mut pcb = parse(read_to_string("src/day9/example1").unwrap().as_str());
-
-        loop {
-            if pcb.repair_traces().len() == 0 {
-                break;
-            };
-        }
+        pcb.repair_all_traces();
 
         assert_eq!(pcb.manufacture_time(), 290521);
     }
@@ -370,12 +359,7 @@ mod tests {
     fn part1_example2() {
         let reference_pcb = parse(read_to_string("src/day9/reference2").unwrap().as_str());
         let mut pcb = parse(read_to_string("src/day9/example2").unwrap().as_str());
-
-        loop {
-            if pcb.repair_traces().len() == 0 {
-                break;
-            };
-        }
+        pcb.repair_all_traces();
 
         assert_eq!(reference_pcb.manufacture_time(), 1853455);
         assert_eq!(pcb.manufacture_time(), 1853455);
@@ -398,12 +382,7 @@ mod tests {
     #[test]
     fn part1() {
         let mut pcb = parse(read_to_string("src/day9/input").unwrap().as_str());
-
-        loop {
-            if pcb.repair_traces().len() == 0 {
-                break;
-            };
-        }
+        pcb.repair_all_traces();
 
         assert_eq!(pcb.manufacture_time(), 7976009703);
     }
